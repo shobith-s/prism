@@ -2,8 +2,8 @@
 
 import { useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { exchangeToken } from '@/lib/spotify';
-import { useStore } from '@/lib/store';
+import { exchangeToken } from '../../lib/spotify';
+import { useStore } from '../../lib/store';
 
 export default function CallbackPage() {
   const router = useRouter();

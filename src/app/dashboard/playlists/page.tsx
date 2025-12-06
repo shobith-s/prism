@@ -60,10 +60,7 @@ export default function PlaylistsPage() {
                         <Card
                             key={playlist.id}
                             className="hover:bg-white/10 transition-all cursor-pointer group"
-                            onClick={() => {
-                                // TODO: Navigate to playlist detail page in Phase 5
-                                console.log('Selected playlist:', playlist.name);
-                            }}
+                            onClick={() => router.push(`/dashboard/playlist/${playlist.id}`)}
                         >
                             <CardContent className="p-4">
                                 <div className="space-y-3">

@@ -21,7 +21,14 @@ async function spotifyFetch<T>(endpoint: string): Promise<T> {
         if (response.status === 401) {
             throw new Error('Unauthorized - token may be expired');
         }
-        throw new Error(`Spotify API error: ${response.statusText}`);
+        const errorText = await response.text();
+        console.error('Spotify API Error Details:', {
+            status: response.status,
+            statusText: response.statusText,
+            endpoint,
+            errorBody: errorText
+        });
+        throw new Error(`Spotify API error: ${response.statusText} - ${errorText}`);
     }
 
     return response.json();
@@ -134,10 +141,17 @@ export async function getAudioFeatures(trackIds: string[]): Promise<AudioFeature
     // Split into chunks of 100
     for (let i = 0; i < trackIds.length; i += 100) {
         const chunk = trackIds.slice(i, i + 100);
-        const response = await spotifyFetch<{ audio_features: AudioFeatures[] }>(
-            `/audio-features?ids=${chunk.join(',')}`
-        );
-        features.push(...response.audio_features.filter(f => f !== null));
+        try {
+            const response = await spotifyFetch<{ audio_features: (AudioFeatures | null)[] }>(
+                `/audio-features?ids=${chunk.join(',')}`
+            );
+            // Filter out null features (tracks without audio features)
+            const validFeatures = response.audio_features.filter((f): f is AudioFeatures => f !== null);
+            features.push(...validFeatures);
+        } catch (error) {
+            console.error(`Failed to fetch audio features for chunk ${i}-${i + chunk.length}:`, error);
+            // Continue with next chunk even if this one fails
+        }
     }
 
     return features;

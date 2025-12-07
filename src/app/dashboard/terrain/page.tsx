@@ -33,12 +33,29 @@ export default function TerrainPage() {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const animationFrameRef = useRef<number>();
 
-    // Select first track on mount
+    // Check for uploaded audio from localStorage on mount
     useEffect(() => {
-        if (tracks.length > 0 && !selectedTrack) {
+        const uploadedAudioData = localStorage.getItem('uploadedAudio');
+        if (uploadedAudioData) {
+            try {
+                const { name, url } = JSON.parse(uploadedAudioData);
+                console.log('📁 Found uploaded audio:', name);
+                setAudioUrl(url);
+                setLocalFile({ name } as File); // Just for display
+                // Clear localStorage after reading
+                localStorage.removeItem('uploadedAudio');
+            } catch (error) {
+                console.error('Failed to parse uploaded audio:', error);
+            }
+        }
+    }, []);
+
+    // Select first track on mount (if no uploaded audio)
+    useEffect(() => {
+        if (tracks.length > 0 && !selectedTrack && !audioUrl) {
             handleTrackSelect(tracks[0]);
         }
-    }, [tracks]);
+    }, [tracks, audioUrl]);
 
     // Handle track selection
     const handleTrackSelect = (track: typeof tracks[0]) => {
@@ -278,8 +295,8 @@ export default function TerrainPage() {
                                         key={track.id}
                                         onClick={() => handleTrackSelect(track)}
                                         className={`p-2 rounded-lg text-left text-sm transition-all ${selectedTrack?.id === track.id && !localFile
-                                                ? 'bg-emerald-500/20 border border-emerald-500 text-white'
-                                                : 'bg-white/5 border border-white/10 text-white/70 hover:bg-white/10 hover:border-white/20'
+                                            ? 'bg-emerald-500/20 border border-emerald-500 text-white'
+                                            : 'bg-white/5 border border-white/10 text-white/70 hover:bg-white/10 hover:border-white/20'
                                             }`}
                                     >
                                         <p className="font-medium truncate">{track.name}</p>

@@ -1,3 +1,12 @@
+"use client";
+
+import { useRef, useMemo, useState, useEffect } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
+import { EffectComposer, Bloom } from '@react-three/postprocessing';
+import * as THREE from 'three';
+import { AudioFeatures } from '@/lib/audio-analyzer';
+import { Vector11D, project11DTo3D, rotate11D, createRotationState, updateRotationState, RotationState11D } from '@/lib/math/vector11d';
 audioFeatures,
     compactification,
     rotation,
@@ -67,165 +76,165 @@ audioFeatures,
 
         if (onPositionsUpdate) {
             onPositionsUpdate(stringData.id, newPositions);
-            const [strings, setStrings] = useState<StringProperties[]>([]);
-            const [compactification, setCompactification] = useState<CompactificationState>(createCompactificationState());
-            const [rotation, setRotation] = useState<RotationState11D>(createRotationState());
-            const [unfoldEvents, setUnfoldEvents] = useState<Array<{ position: THREE.Vector3; dimension: number; id: number }>>([]);
-            const [shouldShake, setShouldShake] = useState(false);
-            const [shouldFlash, setShouldFlash] = useState(false);
-            const [harmonicPairs, setHarmonicPairs] = useState<HarmonicPair[]>([]);
-            const stringPositionsRef = useRef<Map<number, THREE.Vector3[]>>(new Map());
+        }
+    });
 
-            useCameraShake({ intensity: 10, duration: 0.3, active: shouldShake });
+    const isUnfolded = hasUnfoldedDimensions(compactification);
 
-            useEffect(() => {
-                const initialStrings = generateStrings(120);
-                setStrings(initialStrings);
+    return (
+        <>
+            <line ref={lineRef} geometry={geometry}>
+                <lineBasicMaterial
+                    color={color}
+                    linewidth={3}
+                    transparent
+                    opacity={0.7 + stringData.amplitude * 0.3}
+                />
+            </line>
 
-                const pairs = findHarmonicPairs(initialStrings, 200);
-                setHarmonicPairs(pairs);
-                console.log(`Found ${pairs.length} harmonic pairs`);
-            }, []);
+            {isUnfolded && stringData.amplitude > 0.5 && (
+                <DimensionAura
+                    position={new THREE.Vector3(0, 0, 0)}
+                    radius={20 + stringData.amplitude * 30}
+                    color={getDimensionColor(4)}
+                    visible={true}
+                />
+            )}
+        </>
+    );
+}
 
-            const handleUnfold = (position: THREE.Vector3, dimension: number) => {
-                const id = Date.now() + Math.random();
-                setUnfoldEvents(prev => [...prev, { position, dimension, id }]);
-                setShouldShake(true);
-                setShouldFlash(true);
+// Main scene component
+function MTheoryScene({ audioFeatures }: StringTheorySceneProps) {
+    const [strings, setStrings] = useState<StringProperties[]>([]);
+    const [compactification, setCompactification] = useState<CompactificationState>(createCompactificationState());
+    const [rotation, setRotation] = useState<RotationState11D>(createRotationState());
+    const [unfoldEvents, setUnfoldEvents] = useState<Array<{ position: THREE.Vector3; dimension: number; id: number }>>([]);
+    const [shouldShake, setShouldShake] = useState(false);
+    const [shouldFlash, setShouldFlash] = useState(false);
+    const [harmonicPairs, setHarmonicPairs] = useState<HarmonicPair[]>([]);
+    const stringPositionsRef = useRef<Map<number, THREE.Vector3[]>>(new Map());
 
-                setTimeout(() => {
-                    setShouldShake(false);
-                    setShouldFlash(false);
-                }, 50);
-            };
+    useCameraShake({ intensity: 10, duration: 0.3, active: shouldShake });
 
-            const handleUnfoldComplete = (id: number) => {
-                setUnfoldEvents(prev => prev.filter(event => event.id !== id));
-            };
+    useEffect(() => {
+        const initialStrings = generateStrings(120);
+        setStrings(initialStrings);
 
-            const updateStringPositions = (stringId: number, positions: THREE.Vector3[]) => {
-                stringPositionsRef.current.set(stringId, positions);
-            };
+        const pairs = findHarmonicPairs(initialStrings, 200);
+        setHarmonicPairs(pairs);
+        console.log(`Found ${pairs.length} harmonic pairs`);
+    }, []);
 
-            useFrame((state, delta) => {
-                if (!audioFeatures || strings.length === 0) return;
+    const handleUnfold = (position: THREE.Vector3, dimension: number) => {
+        const id = Date.now() + Math.random();
+        setUnfoldEvents(prev => [...prev, { position, dimension, id }]);
+        setShouldShake(true);
+        setShouldFlash(true);
 
-                // Use audio features directly - map to frequency bands
-                const updatedStrings = strings.map((string, i) => {
-                    const normalizedIndex = i / strings.length;
+        setTimeout(() => {
+            setShouldShake(false);
+            setShouldFlash(false);
+        }, 50);
+    };
 
-                    let amplitude = 0;
-                    if (normalizedIndex < 0.33) {
-                        amplitude = audioFeatures.lowFrequency;
-                    } else if (normalizedIndex < 0.66) {
-                        amplitude = audioFeatures.midFrequency;
-                    } else {
-                        amplitude = audioFeatures.highFrequency;
-                    }
+    const handleUnfoldComplete = (id: number) => {
+        setUnfoldEvents(prev => prev.filter(event => event.id !== id));
+    };
 
-                    // Blend with energy
-                    amplitude = amplitude * 0.7 + audioFeatures.energy * 0.3;
+    const updateStringPositions = (stringId: number, positions: THREE.Vector3[]) => {
+        stringPositionsRef.current.set(stringId, positions);
+    };
 
-                    // Add variation
-                    amplitude = amplitude * (0.8 + Math.random() * 0.4);
+    useFrame((state, delta) => {
+        if (!audioFeatures || strings.length === 0) return;
 
-                    string.amplitude = amplitude;
-                    string.phase = (string.phase + delta * string.frequency * 0.001) % (Math.PI * 2);
+        // Use audio features directly - map to frequency bands
+        const updatedStrings = strings.map((string, i) => {
+            const normalizedIndex = i / strings.length;
 
-                    for (let d = 4; d <= 10; d++) {
-                        updateCompactification(compactification, string.amplitude, d);
-                    }
+            let amplitude = 0;
+            if (normalizedIndex < 0.33) {
+                amplitude = audioFeatures.lowFrequency;
+            } else if (normalizedIndex < 0.66) {
+                amplitude = audioFeatures.midFrequency;
+            } else {
+                amplitude = audioFeatures.highFrequency;
+            }
 
-                    return string;
-                });
+            // Blend with energy
+            amplitude = amplitude * 0.7 + audioFeatures.energy * 0.3;
 
-                setStrings(updatedStrings);
+            // Add variation
+            amplitude = amplitude * (0.8 + Math.random() * 0.4);
 
-                const newRotation = updateRotationState(
-                    rotation,
-                    audioFeatures.midFrequency,
-                    delta
-                );
-                setRotation(newRotation);
-            });
+            string.amplitude = amplitude;
+            string.phase = (string.phase + delta * string.frequency * 0.001) % (Math.PI * 2);
 
+            for (let d = 4; d <= 10; d++) {
+                updateCompactification(compactification, string.amplitude, d);
+            }
+
+            return string;
+        });
+
+        setStrings(updatedStrings);
+
+        const newRotation = updateRotationState(
+            rotation,
+            audioFeatures.midFrequency,
+            compactification = { compactification }
+                    rotation = { rotation }
+                    onUnfold = { handleUnfold }
+                    onPositionsUpdate = { updateStringPositions }
+            />
+            ))
+}
+
+{
+    harmonicPairs.map((pair, i) => {
+        const pos1 = stringPositionsRef.current.get(pair.string1.id);
+        const pos2 = stringPositionsRef.current.get(pair.string2.id);
+
+        if (!pos1 || !pos2) return null;
+        if (pair.string1.amplitude < 0.3 || pair.string2.amplitude < 0.3) return null;
+
+        if (pair.strength > 0.7) {
             return (
-                <>
-                    <ambientLight intensity={0.3} />
-                    <pointLight position={[200, 200, 200]} intensity={2} color="#00ffff" />
-                    <pointLight position={[-200, -200, -200]} intensity={2} color="#ff00ff" />
+                <BraidedConnection
+                    key={`harmonic-${i}`}
+                    pair={pair}
+                    positions1={pos1}
+                    positions2={pos2}
+                />
+            );
+        } else {
+            return (
+                <HarmonicConnection
+                    key={`harmonic-${i}`}
+                    pair={pair}
+                    positions1={pos1}
+                    positions2={pos2}
+                />
+            );
+        }
+    })
+}
 
-                    <ScreenFlash active={shouldFlash} duration={0.1} />
+{
+    unfoldEvents.map((event) => (
+        <UnfoldBurst
+            key={event.id}
+            position={event.position}
+            dimensionColor={getDimensionColor(event.dimension)}
+            active={true}
+            onComplete={() => handleUnfoldComplete(event.id)}
+        />
+    ))
+}
 
-                    {strings.map((string) => (
-                        <MTheoryString
-                            key={string.id}
-                            stringData={string}
-                            audioFeatures={audioFeatures}
-                            compactification={compactification}
-                            rotation={rotation}
-                            onUnfold={handleUnfold}
-                            onPositionsUpdate={updateStringPositions}
-                        />
-                    ))}
-
-                    {harmonicPairs.map((pair, i) => {
-                        const pos1 = stringPositionsRef.current.get(pair.string1.id);
-                        const pos2 = stringPositionsRef.current.get(pair.string2.id);
-
-                        if (!pos1 || !pos2) return null;
-                        if (pair.string1.amplitude < 0.3 || pair.string2.amplitude < 0.3) return null;
-
-                        if (pair.strength > 0.7) {
-                            return (
-                                <BraidedConnection
-                                    key={`harmonic-${i}`}
-                                    pair={pair}
-                                    positions1={pos1}
-                                    positions2={pos2}
-                                />
-                            );
-                        } else {
-                            return (
-                                <HarmonicConnection
-                                    key={`harmonic-${i}`}
-                                    pair={pair}
-                                    positions1={pos1}
-                                    positions2={pos2}
-                                />
-                            );
-                        }
-                    })}
-
-                    {unfoldEvents.map((event) => (
-                        <UnfoldBurst
-                            key={event.id}
-                            position={event.position}
-                            dimensionColor={getDimensionColor(event.dimension)}
-                            active={true}
-                            onComplete={() => handleUnfoldComplete(event.id)}
-                        />
-                    ))}
-
-                    <gridHelper args={[500, 50, '#00ffaa', '#003333']} position={[0, -200, 0]} />
-    const wasUnfolded = useRef(false);
-
-    const { geometry, color } = useMemo(() => {
-        const geo = new THREE.BufferGeometry();
-        const positions = new Float32Array((segmentCount + 1) * 3);
-        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-
-        const color = new THREE.Color(`hsl(${stringData.hue}, 90%, 50%)`);
-
-        return { geometry: geo, color };
-    }, [stringData.hue, segmentCount]);
-
-    useFrame((state) => {
-        if (!lineRef.current) return;
-
-        const time = state.clock.elapsedTime;
-        const positions = lineRef.current.geometry.attributes.position;
-
+<gridHelper args={[500, 50, '#00ffaa', '#003333']} position={[0, -200, 0]} />
+```
         // Check for unfold event
         if (stringData.amplitude > 0.7 && !wasUnfolded.current && onUnfold) {
             const centerPos = new THREE.Vector3(0, 0, 0);
@@ -262,184 +271,169 @@ audioFeatures,
 
         if (onPositionsUpdate) {
             onPositionsUpdate(stringData.id, newPositions);
-            const [strings, setStrings] = useState<StringProperties[]>([]);
-            const [compactification, setCompactification] = useState<CompactificationState>(createCompactificationState());
-            const [rotation, setRotation] = useState<RotationState11D>(createRotationState());
-            const [unfoldEvents, setUnfoldEvents] = useState<Array<{ position: THREE.Vector3; dimension: number; id: number }>>([]);
-            const [shouldShake, setShouldShake] = useState(false);
-            const [shouldFlash, setShouldFlash] = useState(false);
-            const [harmonicPairs, setHarmonicPairs] = useState<HarmonicPair[]>([]);
-            const stringPositionsRef = useRef<Map<number, THREE.Vector3[]>>(new Map());
+        }
+    });
 
-            useCameraShake({ intensity: 10, duration: 0.3, active: shouldShake });
+    const isUnfolded = hasUnfoldedDimensions(compactification);
 
-            useEffect(() => {
-                const initialStrings = generateStrings(120);
-                setStrings(initialStrings);
+    return (
+        <>
+            <line ref={lineRef} geometry={geometry}>
+                <lineBasicMaterial
+                    color={color}
+                    linewidth={3}
+                    transparent
+                    opacity={0.7 + stringData.amplitude * 0.3}
+                />
+            </line>
 
-                const pairs = findHarmonicPairs(initialStrings, 200);
-                setHarmonicPairs(pairs);
-                console.log(`Found ${pairs.length} harmonic pairs`);
-            }, []);
+            {isUnfolded && stringData.amplitude > 0.5 && (
+                <DimensionAura
+                    position={new THREE.Vector3(0, 0, 0)}
+                    radius={20 + stringData.amplitude * 30}
+                    color={getDimensionColor(4)}
+                    visible={true}
+                />
+            )}
+        </>
+    );
+}
 
-            const handleUnfold = (position: THREE.Vector3, dimension: number) => {
-                const id = Date.now() + Math.random();
-                setUnfoldEvents(prev => [...prev, { position, dimension, id }]);
-                setShouldShake(true);
-                setShouldFlash(true);
+// Main scene component
+function MTheoryScene({ audioFeatures }: StringTheorySceneProps) {
+    const [strings, setStrings] = useState<StringProperties[]>([]);
+    const [compactification, setCompactification] = useState<CompactificationState>(createCompactificationState());
+    const [rotation, setRotation] = useState<RotationState11D>(createRotationState());
+    const [unfoldEvents, setUnfoldEvents] = useState<Array<{ position: THREE.Vector3; dimension: number; id: number }>>([]);
+    const [shouldShake, setShouldShake] = useState(false);
+    const [shouldFlash, setShouldFlash] = useState(false);
+    const [harmonicPairs, setHarmonicPairs] = useState<HarmonicPair[]>([]);
+    const stringPositionsRef = useRef<Map<number, THREE.Vector3[]>>(new Map());
 
-                setTimeout(() => {
-                    setShouldShake(false);
-                    setShouldFlash(false);
-                }, 50);
-            };
+    useCameraShake({ intensity: 10, duration: 0.3, active: shouldShake });
 
-            const handleUnfoldComplete = (id: number) => {
-                setUnfoldEvents(prev => prev.filter(event => event.id !== id));
-            };
+    useEffect(() => {
+        const initialStrings = generateStrings(120);
+        setStrings(initialStrings);
 
-            const updateStringPositions = (stringId: number, positions: THREE.Vector3[]) => {
-                stringPositionsRef.current.set(stringId, positions);
-            };
+        const pairs = findHarmonicPairs(initialStrings, 200);
+        setHarmonicPairs(pairs);
+        console.log(`Found ${ pairs.length } harmonic pairs`);
+    }, []);
 
-            useFrame((state, delta) => {
-                if (!audioFeatures || strings.length === 0) return;
+    const handleUnfold = (position: THREE.Vector3, dimension: number) => {
+        const id = Date.now() + Math.random();
+        setUnfoldEvents(prev => [...prev, { position, dimension, id }]);
+        setShouldShake(true);
+        setShouldFlash(true);
 
-                // Use audio features directly - map to frequency bands
-                const updatedStrings = strings.map((string, i) => {
-                    const normalizedIndex = i / strings.length;
+        setTimeout(() => {
+            setShouldShake(false);
+            setShouldFlash(false);
+        }, 50);
+    };
 
-                    let amplitude = 0;
-                    if (normalizedIndex < 0.33) {
-                        amplitude = audioFeatures.lowFrequency;
-                    } else if (normalizedIndex < 0.66) {
-                        amplitude = audioFeatures.midFrequency;
-                    } else {
-                        amplitude = audioFeatures.highFrequency;
-                    }
+    const handleUnfoldComplete = (id: number) => {
+        setUnfoldEvents(prev => prev.filter(event => event.id !== id));
+    };
 
-                    // Blend with energy
-                    amplitude = amplitude * 0.7 + audioFeatures.energy * 0.3;
+    const updateStringPositions = (stringId: number, positions: THREE.Vector3[]) => {
+        stringPositionsRef.current.set(stringId, positions);
+    };
 
-                    // Add variation
-                    amplitude = amplitude * (0.8 + Math.random() * 0.4);
+    useFrame((state, delta) => {
+        if (!audioFeatures || strings.length === 0) return;
 
-                    string.amplitude = amplitude;
-                    string.phase = (string.phase + delta * string.frequency * 0.001) % (Math.PI * 2);
+        // Use audio features directly - map to frequency bands
+        const updatedStrings = strings.map((string, i) => {
+            const normalizedIndex = i / strings.length;
 
-                    for (let d = 4; d <= 10; d++) {
-                        updateCompactification(compactification, string.amplitude, d);
-                    }
+            let amplitude = 0;
+            if (normalizedIndex < 0.33) {
+                amplitude = audioFeatures.lowFrequency;
+            } else if (normalizedIndex < 0.66) {
+                amplitude = audioFeatures.midFrequency;
+            } else {
+                amplitude = audioFeatures.highFrequency;
+            }
 
-                    return string;
-                });
+            // Blend with energy
+            amplitude = amplitude * 0.7 + audioFeatures.energy * 0.3;
 
-                setStrings(updatedStrings);
+            // Add variation
+            amplitude = amplitude * (0.8 + Math.random() * 0.4);
 
-                const newRotation = updateRotationState(
-                    rotation,
-                    audioFeatures.midFrequency,
-                    delta
-                );
-                setRotation(newRotation);
-            });
+            string.amplitude = amplitude;
+            string.phase = (string.phase + delta * string.frequency * 0.001) % (Math.PI * 2);
 
+            for (let d = 4; d <= 10; d++) {
+                updateCompactification(compactification, string.amplitude, d);
+            }
+
+            return string;
+        });
+
+        setStrings(updatedStrings);
+
+        const newRotation = updateRotationState(
+            rotation,
+            audioFeatures.midFrequency,
+            compactification = { compactification }
+                    rotation = { rotation }
+                    onUnfold = { handleUnfold }
+                    onPositionsUpdate = { updateStringPositions }
+            />
+            ))
+}
+
+{
+    harmonicPairs.map((pair, i) => {
+        const pos1 = stringPositionsRef.current.get(pair.string1.id);
+        const pos2 = stringPositionsRef.current.get(pair.string2.id);
+
+        if (!pos1 || !pos2) return null;
+        if (pair.string1.amplitude < 0.3 || pair.string2.amplitude < 0.3) return null;
+
+        if (pair.strength > 0.7) {
             return (
-                <>
-                    <ambientLight intensity={0.3} />
-                    <pointLight position={[200, 200, 200]} intensity={2} color="#00ffff" />
-                    <pointLight position={[-200, -200, -200]} intensity={2} color="#ff00ff" />
-
-                    <ScreenFlash active={shouldFlash} duration={0.1} />
-
-                    {strings.map((string) => (
-                        <MTheoryString
-                            key={string.id}
-                            stringData={string}
-                            audioFeatures={audioFeatures}
-                            compactification={compactification}
-                            rotation={rotation}
-                            onUnfold={handleUnfold}
-                            onPositionsUpdate={updateStringPositions}
-                        />
-                    ))}
-
-                    {harmonicPairs.map((pair, i) => {
-                        const pos1 = stringPositionsRef.current.get(pair.string1.id);
-                        const pos2 = stringPositionsRef.current.get(pair.string2.id);
-
-                        if (!pos1 || !pos2) return null;
-                        if (pair.string1.amplitude < 0.3 || pair.string2.amplitude < 0.3) return null;
-
-                        if (pair.strength > 0.7) {
-                            return (
-                                <BraidedConnection
-                                    key={`harmonic-${i}`}
-                                    pair={pair}
-                                    positions1={pos1}
-                                    positions2={pos2}
-                                />
-                            );
-                        } else {
-                            return (
-                                <HarmonicConnection
-                                    key={`harmonic-${i}`}
-                                    pair={pair}
-                                    positions1={pos1}
-                                    positions2={pos2}
-                                />
-                            );
-                        }
-                    })}
-
-                    {unfoldEvents.map((event) => (
-                        <UnfoldBurst
-                            key={event.id}
-                            position={event.position}
-                            dimensionColor={getDimensionColor(event.dimension)}
-                            active={true}
-                            onComplete={() => handleUnfoldComplete(event.id)}
-                        />
-                    ))}
-
-                    <gridHelper args={[500, 50, '#00ffaa', '#003333']} position={[0, -200, 0]} />
-                </>
+                <BraidedConnection
+                    key={`harmonic - ${ i } `}
+                    pair={pair}
+                    positions1={pos1}
+                    positions2={pos2}
+                />
+            );
+        } else {
+            return (
+                <HarmonicConnection
+                    key={`harmonic - ${ i } `}
+                    pair={pair}
+                    positions1={pos1}
+                    positions2={pos2}
+                />
             );
         }
+    })
+}
 
-        export default function StringTheoryScene({ audioFeatures }: StringTheorySceneProps) {
-  // Calculate bloom intensity based on audio
-  const bloomIntensity = audioFeatures ? (audioFeatures.energy * 2 + 0.5) : 1.0;
-  
-  return (
-    <div className="w-full h-full relative">
-      <Canvas gl={{ antialias: true }} style={{ background: '#000005' }}>
-        <color attach="background" args={['#000005']} />
-        <fog attach="fog" args={['#000005', 300, 1000]} />
-        
-        <PerspectiveCamera makeDefault position={[0, 0, 400]} fov={75} />
-        <OrbitControls
-          enableDamping
-          dampingFactor={0.05}
-          minDistance={200}
-          maxDistance={800}
-          autoRotate
-          autoRotateSpeed={0.5}
+{
+    unfoldEvents.map((event) => (
+        <UnfoldBurst
+            key={event.id}
+            position={event.position}
+            dimensionColor={getDimensionColor(event.dimension)}
+            active={true}
+            onComplete={() => handleUnfoldComplete(event.id)}
         />
-        
-        <MTheoryScene audioFeatures={audioFeatures} />
-        
-        {/* Bloom Post-Processing */}
-        <EffectComposer>
-          <Bloom
-            intensity={bloomIntensity}
-            luminanceThreshold={0.2}
-            luminanceSmoothing={0.9}
-            height={300}
-          />
-        </EffectComposer>
-      </Canvas>
-      
+    ))
+}
+
+<gridHelper args={[500, 50, '#00ffaa', '#003333']} position={[0, -200, 0]} />
+height = { 300}
+    />
+                </EffectComposer >
+            </Canvas >
+
       {audioFeatures && (
         <div className="absolute top-4 left-4 bg-black/90 p-4 rounded-lg text-white font-mono text-sm border border-emerald-500/30">
           <div className="text-lg font-bold mb-2">M-Theory String Visualization</div>
@@ -455,9 +449,22 @@ audioFeatures,
             <div className="mt-2 text-purple-400">
               <div>✨ Bloom: {(bloomIntensity * 100).toFixed(0)}%</div>
             </div>
+            <div className="mt-3 pt-2 border-t border-white/10">
+              <button
+                onClick={() => setCameraMovementEnabled(!cameraMovementEnabled)}
+                className={`w - full px - 3 py - 1.5 rounded text - xs font - medium transition - all ${
+    cameraMovementEnabled
+        ? 'bg-emerald-500 text-white'
+        : 'bg-white/10 text-white/70 hover:bg-white/20'
+} `}
+              >
+                {cameraMovementEnabled ? '🎥 Dynamic Camera ON' : '🎥 Dynamic Camera OFF'}
+              </button>
+            </div>
           </div>
         </div>
       )}
-    </div>
-  );
+        </div >
+    );
 }
+```

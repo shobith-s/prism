@@ -3,12 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Music, Globe, Settings, X, Menu } from 'lucide-react';
+import { Home, Music, Globe, Settings, X, Menu, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const navigation = [
     { name: 'Overview', href: '/dashboard', icon: Home },
     { name: 'Playlists', href: '/dashboard/playlists', icon: Music },
+    { name: 'String Theory', href: '/dashboard/string-theory', icon: Sparkles },
     { name: '3D Terrain', href: '/dashboard/terrain', icon: Globe },
     { name: 'Settings', href: '/dashboard/settings', icon: Settings },
 ];

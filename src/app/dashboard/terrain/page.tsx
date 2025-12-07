@@ -2,10 +2,9 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Play, Pause, Volume2, VolumeX, Upload, Music2 } from 'lucide-react';
+import { ArrowLeft, Play, Pause, Volume2, VolumeX, Upload, Music2, AlertCircle } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useTracksStore } from '@/lib/store';
-import { findJamendoTrack, JamendoTrack } from '@/lib/jamendo';
 import { audioAnalyzer, AudioFeatures } from '@/lib/audio-analyzer';
 
 // Dynamically import TerrainScene to avoid SSR issues with Three.js
@@ -18,21 +17,17 @@ const TerrainScene = dynamic(() => import('@/components/3d/terrain-scene'), {
     ),
 });
 
-type AudioSource = 'spotify' | 'jamendo' | 'local';
-
 export default function TerrainPage() {
     const router = useRouter();
     const { tracks } = useTracksStore();
 
     const [selectedTrack, setSelectedTrack] = useState<typeof tracks[0] | null>(null);
-    const [audioSource, setAudioSource] = useState<AudioSource>('spotify');
-    const [jamendoTrack, setJamendoTrack] = useState<JamendoTrack | null>(null);
     const [localFile, setLocalFile] = useState<File | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
     const [audioFeatures, setAudioFeatures] = useState<AudioFeatures | null>(null);
-    const [isLoading, setIsLoading] = useState(false);
     const [audioUrl, setAudioUrl] = useState<string>('');
+    const [error, setError] = useState<string>('');
 
     const audioRef = useRef<HTMLAudioElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
@@ -46,48 +41,40 @@ export default function TerrainPage() {
     }, [tracks]);
 
     // Handle track selection
-    const handleTrackSelect = async (track: typeof tracks[0]) => {
+    const handleTrackSelect = (track: typeof tracks[0]) => {
         setSelectedTrack(track);
-        setIsLoading(true);
         setIsPlaying(false);
+        setError('');
+        setLocalFile(null);
 
-        // Try Spotify preview first
+        console.log('Selected:', track.name, 'by', track.artists.map(a => a.name).join(', '));
+
         if (track.preview_url) {
-            setAudioSource('spotify');
+            console.log('✅ Has Spotify preview');
             setAudioUrl(track.preview_url);
-            setIsLoading(false);
-            return;
+        } else {
+            console.log('❌ No Spotify preview available');
+            setError('This track has no preview. Please upload your own audio file.');
+            setAudioUrl('');
         }
-
-        // Fallback to Jamendo
-        const jamendo = await findJamendoTrack(
-            track.name,
-            track.artists.map(a => a.name).join(' ')
-        );
-
-        if (jamendo) {
-            setAudioSource('jamendo');
-            setJamendoTrack(jamendo);
-            setAudioUrl(jamendo.audio);
-        }
-
-        setIsLoading(false);
     };
 
     // Handle local file upload
     const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (file && file.type.startsWith('audio/')) {
+            console.log('📁 Uploaded:', file.name);
             setLocalFile(file);
-            setAudioSource('local');
             setAudioUrl(URL.createObjectURL(file));
             setIsPlaying(false);
+            setError('');
         }
     };
 
-    // Initialize audio analyzer when audio element is ready
+    // Initialize audio analyzer when audio URL changes
     useEffect(() => {
         if (audioRef.current && audioUrl) {
+            console.log('🎵 Initializing audio analyzer...');
             audioAnalyzer.initialize(audioRef.current);
         }
 
@@ -100,7 +87,13 @@ export default function TerrainPage() {
 
     // Audio analysis loop
     useEffect(() => {
-        if (!isPlaying) return;
+        if (!isPlaying) {
+            // Reset features when not playing
+            setAudioFeatures(null);
+            return;
+        }
+
+        console.log('🎧 Starting audio analysis loop...');
 
         const updateFeatures = () => {
             const features = audioAnalyzer.getFeatures();
@@ -121,15 +114,33 @@ export default function TerrainPage() {
 
     // Handle play/pause
     const togglePlayPause = async () => {
-        if (!audioRef.current) return;
+        if (!audioRef.current) {
+            console.error('❌ No audio element');
+            return;
+        }
+
+        if (!audioUrl) {
+            console.error('❌ No audio URL');
+            setError('No audio source available');
+            return;
+        }
 
         if (isPlaying) {
+            console.log('⏸️ Pausing...');
             audioRef.current.pause();
             setIsPlaying(false);
         } else {
-            await audioAnalyzer.resume();
-            audioRef.current.play();
-            setIsPlaying(true);
+            console.log('▶️ Playing...');
+            try {
+                await audioAnalyzer.resume();
+                await audioRef.current.play();
+                setIsPlaying(true);
+                setError('');
+                console.log('✅ Playing successfully');
+            } catch (err) {
+                console.error('❌ Play failed:', err);
+                setError('Failed to play audio. Try clicking play again.');
+            }
         }
     };
 
@@ -138,17 +149,6 @@ export default function TerrainPage() {
         if (!audioRef.current) return;
         audioRef.current.muted = !isMuted;
         setIsMuted(!isMuted);
-    };
-
-    const getSourceBadge = () => {
-        switch (audioSource) {
-            case 'spotify':
-                return <span className="text-emerald-500 text-xs">🎵 Spotify (30s preview)</span>;
-            case 'jamendo':
-                return <span className="text-blue-500 text-xs">🎧 Jamendo (full song, free)</span>;
-            case 'local':
-                return <span className="text-purple-500 text-xs">📁 Local file</span>;
-        }
     };
 
     return (
@@ -172,13 +172,23 @@ export default function TerrainPage() {
 
                     <div className="text-right">
                         <h1 className="text-2xl font-bold text-white">3D Emotional Terrain</h1>
-                        <p className="text-sm text-white/50">Audio-reactive visualization</p>
+                        <p className="text-sm text-white/50">
+                            {isPlaying ? '🎵 Audio-reactive visualization' : 'Click play to start'}
+                        </p>
                     </div>
                 </div>
 
                 {/* Bottom Controls */}
                 <div className="absolute bottom-0 left-0 right-0 p-6 pointer-events-auto">
                     <div className="max-w-4xl mx-auto space-y-4">
+                        {/* Error Message */}
+                        {error && (
+                            <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/50 flex items-center gap-2">
+                                <AlertCircle className="w-5 h-5 text-red-500" />
+                                <p className="text-red-400 text-sm">{error}</p>
+                            </div>
+                        )}
+
                         {/* Now Playing */}
                         {(selectedTrack || localFile) && (
                             <div className="p-4 rounded-lg bg-black/50 backdrop-blur-sm border border-white/10">
@@ -203,12 +213,15 @@ export default function TerrainPage() {
                                         <p className="text-white/50 text-sm">
                                             {localFile ? 'Local file' : selectedTrack?.artists.map(a => a.name).join(', ')}
                                         </p>
-                                        <div className="mt-1">{getSourceBadge()}</div>
-                                        {isLoading && (
-                                            <p className="text-white/50 text-xs mt-1">
-                                                Searching for audio source...
-                                            </p>
-                                        )}
+                                        <div className="mt-1">
+                                            {localFile ? (
+                                                <span className="text-purple-500 text-xs">📁 Local file</span>
+                                            ) : audioUrl ? (
+                                                <span className="text-emerald-500 text-xs">🎵 Spotify (30s preview)</span>
+                                            ) : (
+                                                <span className="text-red-500 text-xs">⚠️ No preview available</span>
+                                            )}
+                                        </div>
                                     </div>
 
                                     {/* Playback Controls */}
@@ -217,6 +230,7 @@ export default function TerrainPage() {
                                             onClick={togglePlayPause}
                                             disabled={!audioUrl}
                                             className="p-3 rounded-full bg-emerald-500 text-white hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                                            title={!audioUrl ? 'No audio available - upload a file' : isPlaying ? 'Pause' : 'Play'}
                                         >
                                             {isPlaying ? (
                                                 <Pause className="w-6 h-6" />
@@ -240,7 +254,7 @@ export default function TerrainPage() {
                                         <button
                                             onClick={() => fileInputRef.current?.click()}
                                             className="p-3 rounded-full bg-purple-500/20 border border-purple-500 text-purple-400 hover:bg-purple-500/30 transition-all"
-                                            title="Upload local file"
+                                            title="Upload your own audio file"
                                         >
                                             <Upload className="w-5 h-5" />
                                         </button>
@@ -272,6 +286,9 @@ export default function TerrainPage() {
                                         <p className="text-xs opacity-70 truncate">
                                             {track.artists[0].name}
                                         </p>
+                                        {!track.preview_url && (
+                                            <p className="text-xs text-red-400 mt-1">No preview</p>
+                                        )}
                                     </button>
                                 ))}
                             </div>
@@ -290,7 +307,7 @@ export default function TerrainPage() {
                                     <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden">
                                         <div
                                             className="h-full bg-emerald-500 transition-all duration-100"
-                                            style={{ width: `${audioFeatures.lowFrequency * 100}%` }}
+                                            style={{ width: `${Math.min(100, audioFeatures.lowFrequency * 100)}%` }}
                                         />
                                     </div>
                                     <span className="text-emerald-500 w-8 text-right">
@@ -304,7 +321,7 @@ export default function TerrainPage() {
                                     <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden">
                                         <div
                                             className="h-full bg-blue-500 transition-all duration-100"
-                                            style={{ width: `${audioFeatures.midFrequency * 100}%` }}
+                                            style={{ width: `${Math.min(100, audioFeatures.midFrequency * 100)}%` }}
                                         />
                                     </div>
                                     <span className="text-blue-500 w-8 text-right">
@@ -318,7 +335,7 @@ export default function TerrainPage() {
                                     <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden">
                                         <div
                                             className="h-full bg-purple-500 transition-all duration-100"
-                                            style={{ width: `${audioFeatures.highFrequency * 100}%` }}
+                                            style={{ width: `${Math.min(100, audioFeatures.highFrequency * 100)}%` }}
                                         />
                                     </div>
                                     <span className="text-purple-500 w-8 text-right">
@@ -332,7 +349,7 @@ export default function TerrainPage() {
                                     <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden">
                                         <div
                                             className="h-full bg-yellow-500 transition-all duration-100"
-                                            style={{ width: `${audioFeatures.energy * 100}%` }}
+                                            style={{ width: `${Math.min(100, audioFeatures.energy * 100)}%` }}
                                         />
                                     </div>
                                     <span className="text-yellow-500 w-8 text-right">
@@ -351,7 +368,18 @@ export default function TerrainPage() {
                     ref={audioRef}
                     src={audioUrl}
                     crossOrigin="anonymous"
-                    onEnded={() => setIsPlaying(false)}
+                    onEnded={() => {
+                        console.log('🔚 Audio ended');
+                        setIsPlaying(false);
+                    }}
+                    onError={(e) => {
+                        console.error('❌ Audio error:', e);
+                        setError('Failed to load audio');
+                        setIsPlaying(false);
+                    }}
+                    onLoadedData={() => {
+                        console.log('✅ Audio loaded');
+                    }}
                 />
             )}
         </div>

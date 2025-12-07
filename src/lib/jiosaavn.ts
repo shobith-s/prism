@@ -61,7 +61,7 @@ export interface JioSaavnSearchResponse {
 export async function searchJioSaavn(query: string, limit: number = 10): Promise<JioSaavnSong[]> {
     try {
         const response = await fetch(
-            `${JIOSAAVN_API_BASE}/search/songs?query=${encodeURIComponent(query)}&limit=${limit}`
+            `/api/jiosaavn?endpoint=/search/songs&query=${encodeURIComponent(query)}&limit=${limit}`
         );
 
         if (!response.ok) {

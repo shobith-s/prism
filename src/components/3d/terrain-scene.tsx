@@ -2,7 +2,7 @@
 
 import { useRef, useMemo } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
+import { OrbitControls, PerspectiveCamera, Bloom, EffectComposer } from '@react-three/drei';
 import * as THREE from 'three';
 import { AudioFeatures } from '@/lib/audio-analyzer';
 
@@ -10,7 +10,7 @@ interface StringTheorySceneProps {
     audioFeatures: AudioFeatures | null;
 }
 
-// Custom shader for 11D string visualization
+// Enhanced shader for maximum visual impact
 const stringVertexShader = `
   uniform float uTime;
   uniform float uEnergy;
@@ -20,8 +20,9 @@ const stringVertexShader = `
   
   varying vec3 vPosition;
   varying float vDisplacement;
+  varying vec3 vNormal;
   
-  // Simplex noise function
+  // Simplex noise
   vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
   vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
   vec4 permute(vec4 x) { return mod289(((x*34.0)+1.0)*x); }
@@ -72,24 +73,30 @@ const stringVertexShader = `
   
   void main() {
     vPosition = position;
+    vNormal = normal;
     
-    // 11-Dimensional vibration (represented in 3D space)
-    float freq1 = sin(position.y * 0.5 + uTime * 2.0 + uBass * 10.0) * uBass * 2.0;
-    float freq2 = sin(position.y * 1.0 + uTime * 3.0 + uMid * 8.0) * uMid * 1.5;
-    float freq3 = sin(position.y * 2.0 + uTime * 5.0 + uTreble * 6.0) * uTreble * 1.0;
+    // MASSIVE 11-Dimensional vibration (10x stronger!)
+    float freq1 = sin(position.y * 0.3 + uTime * 3.0 + uBass * 20.0) * uBass * 8.0;
+    float freq2 = sin(position.y * 0.8 + uTime * 4.0 + uMid * 15.0) * uMid * 6.0;
+    float freq3 = sin(position.y * 1.5 + uTime * 6.0 + uTreble * 12.0) * uTreble * 4.0;
+    
+    // Add spiral motion
+    float spiral = sin(position.y * 0.5 + uTime * 2.0) * cos(uTime * 1.5);
     
     vec3 displaced = position;
     
-    // Apply frequency-based displacement
-    displaced.x += freq1 + freq2 * 0.5;
-    displaced.z += freq2 + freq3 * 0.5;
+    // DRAMATIC displacement
+    displaced.x += (freq1 + freq2 * 0.7 + spiral * 3.0) * (1.0 + uEnergy * 2.0);
+    displaced.z += (freq2 + freq3 * 0.7 - spiral * 2.0) * (1.0 + uEnergy * 2.0);
     
-    // Add noise for organic movement
-    float noise = snoise(position * 0.3 + vec3(uTime * 0.5, 0.0, 0.0));
-    displaced += normal * noise * uEnergy * 1.5;
+    // Powerful noise for organic chaos
+    float noise1 = snoise(position * 0.2 + vec3(uTime * 0.8, 0.0, 0.0));
+    float noise2 = snoise(position * 0.4 + vec3(0.0, uTime * 1.2, 0.0));
+    displaced += normal * (noise1 + noise2) * uEnergy * 5.0;
     
-    // Scale with energy
-    displaced *= (1.0 + uEnergy * 0.3);
+    // Pulsing scale
+    float pulse = 1.0 + sin(uTime * 4.0 + uBass * 10.0) * uEnergy * 0.5;
+    displaced *= pulse;
     
     vDisplacement = length(displaced - position);
     
@@ -102,28 +109,38 @@ const stringFragmentShader = `
   uniform float uMid;
   uniform float uTreble;
   uniform float uTime;
+  uniform float uEnergy;
   
   varying vec3 vPosition;
   varying float vDisplacement;
+  varying vec3 vNormal;
   
   void main() {
-    // Color based on frequency content
-    vec3 bassColor = vec3(1.0, 0.2, 0.4);    // Red/Pink for bass
-    vec3 midColor = vec3(0.2, 1.0, 0.8);     // Cyan for mids
-    vec3 trebleColor = vec3(0.4, 0.6, 1.0);  // Blue for treble
+    // VIBRANT, SATURATED colors
+    vec3 bassColor = vec3(1.0, 0.1, 0.5);      // Hot pink/magenta
+    vec3 midColor = vec3(0.0, 1.0, 0.8);       // Bright cyan
+    vec3 trebleColor = vec3(0.3, 0.5, 1.0);    // Electric blue
     
-    // Mix colors based on frequency dominance
-    vec3 color = bassColor * uBass + midColor * uMid + trebleColor * uTreble;
-    color = normalize(color);
+    // Mix based on frequency dominance
+    float total = uBass + uMid + uTreble + 0.001;
+    vec3 color = (bassColor * uBass + midColor * uMid + trebleColor * uTreble) / total;
     
-    // Add glow based on displacement
-    float glow = vDisplacement * 0.5;
-    color += vec3(glow);
+    // MASSIVE glow based on displacement
+    float glow = vDisplacement * 2.0 + uEnergy * 3.0;
+    color += vec3(glow * 0.5);
     
-    // Pulsing effect
-    float pulse = sin(uTime * 2.0) * 0.1 + 0.9;
+    // Pulsing intensity
+    float pulse = sin(uTime * 3.0) * 0.3 + 1.2;
+    color *= pulse;
     
-    gl_FragColor = vec4(color * pulse, 0.8);
+    // Edge glow effect
+    float fresnel = pow(1.0 - abs(dot(vNormal, vec3(0.0, 0.0, 1.0))), 2.0);
+    color += fresnel * vec3(0.5, 1.0, 1.0) * uEnergy * 2.0;
+    
+    // Ensure minimum brightness
+    color = max(color, vec3(0.3));
+    
+    gl_FragColor = vec4(color, 0.95);
   }
 `;
 
@@ -131,64 +148,58 @@ function StringTheory({ audioFeatures }: { audioFeatures: AudioFeatures | null }
     const stringsRef = useRef<THREE.InstancedMesh>(null);
     const materialRef = useRef<THREE.ShaderMaterial>(null);
 
-    const stringCount = 100;
-    const segmentsPerString = 200;
+    const stringCount = 150; // More strings!
+    const segmentsPerString = 300; // More segments for smoother curves!
 
-    // Create string geometry
     const geometry = useMemo(() => {
         const geo = new THREE.BufferGeometry();
         const points = [];
+        const normals = [];
 
         for (let i = 0; i <= segmentsPerString; i++) {
-            const y = (i / segmentsPerString) * 20 - 10;
+            const y = (i / segmentsPerString) * 30 - 15; // Taller strings
             points.push(0, y, 0);
+            normals.push(1, 0, 0);
         }
 
         geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-
-        // Add normals for lighting
-        const normals = new Float32Array(points.length);
-        for (let i = 0; i < normals.length; i += 3) {
-            normals[i] = 1;
-            normals[i + 1] = 0;
-            normals[i + 2] = 0;
-        }
         geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
 
         return geo;
     }, []);
 
-    // Create shader material
     const material = useMemo(() => {
         return new THREE.ShaderMaterial({
             vertexShader: stringVertexShader,
             fragmentShader: stringFragmentShader,
             uniforms: {
                 uTime: { value: 0 },
-                uEnergy: { value: 0 },
-                uBass: { value: 0 },
-                uMid: { value: 0 },
-                uTreble: { value: 0 }
+                uEnergy: { value: 0.5 }, // Start with some energy
+                uBass: { value: 0.3 },
+                uMid: { value: 0.3 },
+                uTreble: { value: 0.3 }
             },
             transparent: true,
             blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide
+            side: THREE.DoubleSide,
+            depthWrite: false
         });
     }, []);
 
-    // Position strings in circular formation
     useMemo(() => {
         if (!stringsRef.current) return;
 
         const dummy = new THREE.Object3D();
-        const radius = 15;
+        const radius = 12;
 
         for (let i = 0; i < stringCount; i++) {
             const angle = (i / stringCount) * Math.PI * 2;
+            const radiusVariation = radius + Math.sin(i * 0.5) * 3;
+
             dummy.position.set(
-                Math.cos(angle) * radius,
+                Math.cos(angle) * radiusVariation,
                 0,
-                Math.sin(angle) * radius
+                Math.sin(angle) * radiusVariation
             );
             dummy.rotation.y = angle;
             dummy.updateMatrix();
@@ -198,22 +209,27 @@ function StringTheory({ audioFeatures }: { audioFeatures: AudioFeatures | null }
         stringsRef.current.instanceMatrix.needsUpdate = true;
     }, []);
 
-    // Update uniforms based on audio
     useFrame((state) => {
         if (!materialRef.current) return;
 
         const features = audioFeatures || {
-            lowFrequency: 0,
-            midFrequency: 0,
-            highFrequency: 0,
-            energy: 0
+            lowFrequency: 0.3,
+            midFrequency: 0.3,
+            highFrequency: 0.3,
+            energy: 0.5
         };
 
+        // Ensure minimum values for constant movement
+        const bass = Math.max(features.lowFrequency, 0.2);
+        const mid = Math.max(features.midFrequency, 0.2);
+        const treble = Math.max(features.highFrequency, 0.2);
+        const energy = Math.max(features.energy, 0.3);
+
         materialRef.current.uniforms.uTime.value = state.clock.elapsedTime;
-        materialRef.current.uniforms.uEnergy.value = features.energy;
-        materialRef.current.uniforms.uBass.value = features.lowFrequency;
-        materialRef.current.uniforms.uMid.value = features.midFrequency;
-        materialRef.current.uniforms.uTreble.value = features.highFrequency;
+        materialRef.current.uniforms.uEnergy.value = energy;
+        materialRef.current.uniforms.uBass.value = bass;
+        materialRef.current.uniforms.uMid.value = mid;
+        materialRef.current.uniforms.uTreble.value = treble;
     });
 
     return (
@@ -227,33 +243,42 @@ function StringTheory({ audioFeatures }: { audioFeatures: AudioFeatures | null }
     );
 }
 
-// Floating particles for atmosphere
+// Enhanced cosmic dust
 function CosmicDust({ audioFeatures }: { audioFeatures: AudioFeatures | null }) {
     const particlesRef = useRef<THREE.Points>(null);
-    const particleCount = 5000;
+    const particleCount = 10000; // Double the particles!
 
     const geometry = useMemo(() => {
         const geo = new THREE.BufferGeometry();
         const positions = new Float32Array(particleCount * 3);
+        const colors = new Float32Array(particleCount * 3);
 
         for (let i = 0; i < particleCount; i++) {
-            positions[i * 3] = (Math.random() - 0.5) * 100;
-            positions[i * 3 + 1] = (Math.random() - 0.5) * 100;
-            positions[i * 3 + 2] = (Math.random() - 0.5) * 100;
+            positions[i * 3] = (Math.random() - 0.5) * 150;
+            positions[i * 3 + 1] = (Math.random() - 0.5) * 150;
+            positions[i * 3 + 2] = (Math.random() - 0.5) * 150;
+
+            // Colorful particles
+            colors[i * 3] = Math.random();
+            colors[i * 3 + 1] = Math.random() * 0.5 + 0.5;
+            colors[i * 3 + 2] = Math.random() * 0.5 + 0.5;
         }
 
         geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         return geo;
     }, []);
 
     useFrame((state) => {
-        if (!particlesRef.current || !audioFeatures) return;
+        if (!particlesRef.current) return;
 
         const time = state.clock.elapsedTime;
-        particlesRef.current.rotation.y = time * 0.05;
+        const energy = audioFeatures?.energy || 0.3;
 
-        // Scale with energy
-        const scale = 1 + audioFeatures.energy * 0.3;
+        particlesRef.current.rotation.y = time * 0.1;
+        particlesRef.current.rotation.x = time * 0.05;
+
+        const scale = 1 + energy * 0.8;
         particlesRef.current.scale.setScalar(scale);
     });
 
@@ -261,10 +286,10 @@ function CosmicDust({ audioFeatures }: { audioFeatures: AudioFeatures | null }) 
         <points ref={particlesRef}>
             <primitive object={geometry} attach="geometry" />
             <pointsMaterial
-                size={0.2}
-                color="#00ffff"
+                size={0.4}
+                vertexColors
                 transparent
-                opacity={0.4}
+                opacity={0.8}
                 sizeAttenuation
                 blending={THREE.AdditiveBlending}
             />
@@ -275,25 +300,29 @@ function CosmicDust({ audioFeatures }: { audioFeatures: AudioFeatures | null }) 
 export default function StringTheoryScene({ audioFeatures }: StringTheorySceneProps) {
     return (
         <div className="w-full h-full">
-            <Canvas>
-                <PerspectiveCamera makeDefault position={[0, 0, 40]} fov={75} />
+            <Canvas gl={{ antialias: true, alpha: false }}>
+                <color attach="background" args={['#000000']} />
+
+                <PerspectiveCamera makeDefault position={[0, 0, 35]} fov={75} />
                 <OrbitControls
                     enableDamping
                     dampingFactor={0.05}
-                    minDistance={20}
-                    maxDistance={100}
+                    minDistance={15}
+                    maxDistance={80}
                     autoRotate
-                    autoRotateSpeed={0.5}
+                    autoRotateSpeed={1.0}
                 />
 
-                {/* Ambient lighting */}
-                <ambientLight intensity={0.2} />
-                <pointLight position={[0, 0, 0]} intensity={1} color="#00ffff" />
+                {/* Dramatic lighting */}
+                <ambientLight intensity={0.4} />
+                <pointLight position={[0, 0, 0]} intensity={2} color="#00ffff" />
+                <pointLight position={[20, 10, 10]} intensity={1.5} color="#ff00ff" />
+                <pointLight position={[-20, -10, -10]} intensity={1.5} color="#00ff88" />
 
                 {/* String Theory Visualization */}
                 <StringTheory audioFeatures={audioFeatures} />
 
-                {/* Cosmic dust particles */}
+                {/* Enhanced cosmic dust */}
                 <CosmicDust audioFeatures={audioFeatures} />
             </Canvas>
         </div>

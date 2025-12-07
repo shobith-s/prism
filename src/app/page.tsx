@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
-import { redirectToSpotifyAuthorize } from "@/lib/spotify";
+import { useRouter } from "next/navigation";
 
 // Animated Nav Link with vertical slide effect
 const AnimatedNavLink = ({ href, children }: { href: string; children: React.ReactNode }) => {
@@ -17,19 +17,13 @@ const AnimatedNavLink = ({ href, children }: { href: string; children: React.Rea
 };
 
 export default function LandingPage() {
-  const [isConnecting, setIsConnecting] = useState(false);
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [headerShapeClass, setHeaderShapeClass] = useState('rounded-full');
   const shapeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const handleConnect = async () => {
-    setIsConnecting(true);
-    try {
-      await redirectToSpotifyAuthorize();
-    } catch (error) {
-      console.error('Failed to initiate Spotify auth:', error);
-      setIsConnecting(false);
-    }
+  const handleLaunch = () => {
+    router.push('/dashboard/string-theory');
   };
 
   const toggleMenu = () => {
@@ -110,10 +104,9 @@ export default function LandingPage() {
             <div className="hidden sm:block relative group">
               <div className="absolute inset-0 -m-2 rounded-full bg-gray-100 opacity-40 filter blur-lg pointer-events-none transition-all duration-300 ease-out group-hover:opacity-60 group-hover:blur-xl group-hover:-m-3"></div>
               <button
-                onClick={handleConnect}
-                disabled={isConnecting}
-                className="relative z-10 px-4 py-2 text-xs sm:text-sm font-semibold text-black bg-gradient-to-br from-gray-100 to-gray-300 rounded-full hover:from-gray-200 hover:to-gray-400 transition-all duration-200 disabled:opacity-50">
-                {isConnecting ? 'Connecting...' : 'Connect Spotify'}
+                onClick={handleLaunch}
+                className="relative z-10 px-4 py-2 text-xs sm:text-sm font-semibold text-black bg-gradient-to-br from-gray-100 to-gray-300 rounded-full hover:from-gray-200 hover:to-gray-400 transition-all duration-200">
+                Launch App
               </button>
             </div>
 
@@ -138,10 +131,9 @@ export default function LandingPage() {
             </nav>
             <div className="flex flex-col items-center space-y-4 mt-4 w-full">
               <button
-                onClick={handleConnect}
-                disabled={isConnecting}
-                className="px-4 py-2 text-sm font-semibold text-black bg-gradient-to-br from-gray-100 to-gray-300 rounded-full hover:from-gray-200 hover:to-gray-400 transition-all duration-200 w-full disabled:opacity-50">
-                {isConnecting ? 'Connecting...' : 'Connect Spotify'}
+                onClick={handleLaunch}
+                className="px-4 py-2 text-sm font-semibold text-black bg-gradient-to-br from-gray-100 to-gray-300 rounded-full hover:from-gray-200 hover:to-gray-400 transition-all duration-200 w-full">
+                Launch App
               </button>
             </div>
           </div>
@@ -167,29 +159,18 @@ export default function LandingPage() {
 
               <div className="pt-4">
                 <button
-                  onClick={handleConnect}
-                  disabled={isConnecting}
-                  className="w-full rounded-full bg-white text-black font-medium py-3 hover:bg-white/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  onClick={handleLaunch}
+                  className="w-full rounded-full bg-white text-black font-medium py-3 hover:bg-white/90 transition-colors flex items-center justify-center gap-2"
                 >
-                  {isConnecting ? (
-                    <>
-                      <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                      </svg>
-                      Connecting...
-                    </>
-                  ) : (
-                    <>Connect Music Library →</>
-                  )}
+                  Launch Visualization →
                 </button>
               </div>
 
               <p className="text-xs text-white/40 pt-10">
-                Open source music visualization. By connecting, you agree to Spotify's{' '}
-                <Link href="https://www.spotify.com/legal/privacy-policy/" className="underline text-white/40 hover:text-white/60 transition-colors">
-                  Privacy Policy
-                </Link>.
+                Open source music visualization. No login required.{' '}
+                <Link href="https://github.com" className="underline text-white/40 hover:text-white/60 transition-colors">
+                  View on GitHub
+                </Link>
               </p>
             </div>
           </div>

@@ -115,7 +115,18 @@ export default function TerrainPage() {
         const updateFeatures = () => {
             const features = audioAnalyzer.getFeatures();
             if (features) {
+                // Log every 60 frames (~1 second)
+                if (Math.random() < 0.016) {
+                    console.log('🎵 Audio Features:', {
+                        bass: features.lowFrequency.toFixed(3),
+                        mid: features.midFrequency.toFixed(3),
+                        treble: features.highFrequency.toFixed(3),
+                        energy: features.energy.toFixed(3)
+                    });
+                }
                 setAudioFeatures(features);
+            } else {
+                console.warn('⚠️ No audio features returned');
             }
             animationFrameRef.current = requestAnimationFrame(updateFeatures);
         };

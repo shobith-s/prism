@@ -88,7 +88,7 @@ export async function searchJioSaavn(query: string, limit: number = 10): Promise
  */
 export async function getJioSaavnSong(songId: string): Promise<JioSaavnSong | null> {
     try {
-        const response = await fetch(`${JIOSAAVN_API_BASE}/songs/${songId}`);
+        const response = await fetch(`/api/jiosaavn?endpoint=/songs/${songId}`);
 
         if (!response.ok) {
             console.error('JioSaavn API error:', response.statusText);

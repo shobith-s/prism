@@ -94,9 +94,13 @@ export class AudioAnalyzer {
             // Get Meyda features
             const features = this.meyda.get();
 
+            // Normalize energy to 0-1 range (Meyda energy can be very large)
+            const rawEnergy = features?.energy || 0;
+            const normalizedEnergy = Math.min(rawEnergy / 100, 1); // Cap at 1.0
+
             return {
                 rms: features?.rms || 0,
-                energy: features?.energy || 0,
+                energy: normalizedEnergy,
                 spectralCentroid: features?.spectralCentroid || 0,
                 spectralFlatness: features?.spectralFlatness || 0,
                 spectralRolloff: features?.spectralRolloff || 0,

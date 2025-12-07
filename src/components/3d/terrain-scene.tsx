@@ -1,229 +1,299 @@
 "use client";
 
-import { useRef, useMemo } from 'react';
+import { useRef, useMemo, useState, useEffect } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera, Line } from '@react-three/drei';
+import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import { AudioFeatures } from '@/lib/audio-analyzer';
+import { Vector11D, project11DTo3D, rotate11D, createRotationState, updateRotationState, RotationState11D } from '@/lib/math/vector11d';
+import { createCompactificationState, updateCompactification, hasUnfoldedDimensions, CompactificationState, getDimensionColor } from '@/lib/physics/compactification';
+import { generateStrings, calculate11DPosition, StringProperties } from '@/lib/physics/string-physics';
+import { extractFrequencyBands, smoothFrequencyBands, FrequencyBand } from '@/lib/audio/frequency-bands';
+import { UnfoldBurst, DimensionAura } from './particles/unfold-effects';
+import { useCameraShake, ScreenFlash } from './effects/camera-effects';
+import { findHarmonicPairs, HarmonicPair } from '@/lib/physics/harmonics';
+import { HarmonicConnection, BraidedConnection } from './effects/harmonic-connections';
 
 interface StringTheorySceneProps {
     audioFeatures: AudioFeatures | null;
 }
 
-// Single visible string for testing
-function SingleString({ audioFeatures, index }: { audioFeatures: AudioFeatures | null; index: number }) {
-    const lineRef = useRef<any>(null);
-    const segmentCount = 100;
+// Single M-theory string component
+function MTheoryString({
+    stringData,
+    audioFeatures,
+    compactification,
+    rotation,
+    onUnfold,
+    onPositionsUpdate
+}: {
+    stringData: StringProperties;
+    audioFeatures: AudioFeatures | null;
+    compactification: CompactificationState;
+    rotation: RotationState11D;
+    onUnfold?: (position: THREE.Vector3, dimension: number) => void;
+    onPositionsUpdate?: (stringId: number, positions: THREE.Vector3[]) => void;
+}) {
+    const lineRef = useRef<THREE.Line>(null);
+    const segmentCount = 80;
+    const wasUnfolded = useRef(false);
+    const currentPositions = useRef<THREE.Vector3[]>([]);
 
-    const points = useMemo(() => {
-        const pts = [];
-        for (let i = 0; i <= segmentCount; i++) {
-            const y = (i / segmentCount) * 20 - 10;
-            pts.push(new THREE.Vector3(0, y, 0));
-        }
-        return pts;
-    }, []);
+    const { geometry, color } = useMemo(() => {
+        const geo = new THREE.BufferGeometry();
+        const positions = new Float32Array((segmentCount + 1) * 3);
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+        const color = new THREE.Color(`hsl(${stringData.hue}, 90%, 50%)`);
+
+        return { geometry: geo, color };
+    }, [stringData.hue, segmentCount]);
 
     useFrame((state) => {
         if (!lineRef.current) return;
 
-        const features = audioFeatures || {
-            lowFrequency: 0.5,
-            midFrequency: 0.5,
-            highFrequency: 0.5,
-            energy: 0.5
-        };
-
         const time = state.clock.elapsedTime;
-        const angle = (index / 50) * Math.PI * 2;
-        const radius = 10;
+        const positions = lineRef.current.geometry.attributes.position;
 
-        // Position in circle
-        const x = Math.cos(angle) * radius;
-        const z = Math.sin(angle) * radius;
+        // Check for unfold event
+        if (stringData.amplitude > 0.7 && !wasUnfolded.current && onUnfold) {
+            const centerPos = new THREE.Vector3(0, 0, 0);
+            onUnfold(centerPos, 4);
+            wasUnfolded.current = true;
+        } else if (stringData.amplitude < 0.3) {
+            wasUnfolded.current = false;
+        }
 
-        // Update points with audio reactivity
-        const newPoints = [];
+        // Store positions for harmonic connections
+        const newPositions: THREE.Vector3[] = [];
+
+        // Calculate 11D positions and project to 3D
         for (let i = 0; i <= segmentCount; i++) {
-            const y = (i / segmentCount) * 20 - 10;
+            const t = i / segmentCount;
 
-            // HUGE audio-reactive displacement
-            const bassWave = Math.sin(y * 0.2 + time * 3 + features.lowFrequency * 20) * features.lowFrequency * 5;
-            const midWave = Math.sin(y * 0.5 + time * 4 + features.midFrequency * 15) * features.midFrequency * 3;
-            const trebleWave = Math.sin(y * 1.0 + time * 5 + features.highFrequency * 10) * features.highFrequency * 2;
+            const pos11D = calculate11DPosition(
+                t,
+                time,
+                stringData.amplitude,
+                stringData.phase,
+                stringData.frequency,
+                stringData.length,
+                compactification
+            );
 
-            const offsetX = x + bassWave + midWave;
-            const offsetZ = z + trebleWave + midWave;
+            const rotated = rotate11D(pos11D, rotation);
+            const pos3D = project11DTo3D(rotated);
 
-            newPoints.push(new THREE.Vector3(offsetX, y, offsetZ));
+            positions.setXYZ(i, pos3D.x, pos3D.y, pos3D.z);
+            newPositions.push(new THREE.Vector3(pos3D.x, pos3D.y, pos3D.z));
         }
 
-        lineRef.current.geometry.setFromPoints(newPoints);
+        positions.needsUpdate = true;
+
+        // Update stored positions
+        currentPositions.current = newPositions;
+        if (onPositionsUpdate) {
+            onPositionsUpdate(stringData.id, newPositions);
+        }
     });
 
-    const color = useMemo(() => {
-        const hue = (index / 50) * 360;
-        return new THREE.Color(`hsl(${hue}, 100%, 60%)`);
-    }, [index]);
+    const isUnfolded = hasUnfoldedDimensions(compactification);
 
     return (
-        <Line
-            ref={lineRef}
-            points={points}
-            color={color}
-            lineWidth={3}
-            transparent={false}
-        />
+        <>
+            <line ref={lineRef} geometry={geometry}>
+                <lineBasicMaterial
+                    color={color}
+                    linewidth={2}
+                    transparent
+                    opacity={0.7 + stringData.amplitude * 0.3}
+                />
+            </line>
+
+            {isUnfolded && stringData.amplitude > 0.5 && (
+                <DimensionAura
+                    position={new THREE.Vector3(0, 0, 0)}
+                    radius={20 + stringData.amplitude * 30}
+                    color={getDimensionColor(4)}
+                    visible={true}
+                />
+            )}
+        </>
     );
 }
 
-// Diagnostic display showing audio values
-function AudioDebugDisplay({ audioFeatures }: { audioFeatures: AudioFeatures | null }) {
-    const textRef = useRef<THREE.Mesh>(null);
+// Main scene component
+function MTheoryScene({ audioFeatures }: StringTheorySceneProps) {
+    const [strings, setStrings] = useState<StringProperties[]>([]);
+    const [compactification, setCompactification] = useState<CompactificationState>(createCompactificationState());
+    const [rotation, setRotation] = useState<RotationState11D>(createRotationState());
+    const [previousBands, setPreviousBands] = useState<FrequencyBand[]>([]);
+    const [unfoldEvents, setUnfoldEvents] = useState<Array<{ position: THREE.Vector3; dimension: number; id: number }>>([]);
+    const [shouldShake, setShouldShake] = useState(false);
+    const [shouldFlash, setShouldFlash] = useState(false);
+    const [harmonicPairs, setHarmonicPairs] = useState<HarmonicPair[]>([]);
+    const stringPositionsRef = useRef<Map<number, THREE.Vector3[]>>(new Map());
 
-    useFrame(() => {
-        if (!textRef.current || !audioFeatures) return;
+    useCameraShake({ intensity: 10, duration: 0.3, active: shouldShake });
 
-        // Scale based on energy
-        const scale = 1 + audioFeatures.energy * 2;
-        textRef.current.scale.setScalar(scale);
+    useEffect(() => {
+        const initialStrings = generateStrings(120);
+        setStrings(initialStrings);
+
+        // Find harmonic pairs
+        const pairs = findHarmonicPairs(initialStrings, 200);
+        setHarmonicPairs(pairs);
+        console.log(`Found ${pairs.length} harmonic pairs`);
+    }, []);
+
+    const handleUnfold = (position: THREE.Vector3, dimension: number) => {
+        const id = Date.now() + Math.random();
+        setUnfoldEvents(prev => [...prev, { position, dimension, id }]);
+        setShouldShake(true);
+        setShouldFlash(true);
+
+        setTimeout(() => {
+            setShouldShake(false);
+            setShouldFlash(false);
+        }, 50);
+    };
+
+    const handleUnfoldComplete = (id: number) => {
+        setUnfoldEvents(prev => prev.filter(event => event.id !== id));
+    };
+
+    const updateStringPositions = (stringId: number, positions: THREE.Vector3[]) => {
+        stringPositionsRef.current.set(stringId, positions);
+    };
+
+    useFrame((state, delta) => {
+        if (!audioFeatures || strings.length === 0) return;
+
+        const fftData = new Uint8Array(2048);
+        let bands = extractFrequencyBands(fftData, 44100, 120);
+        bands = smoothFrequencyBands(bands, previousBands, 0.2);
+        setPreviousBands(bands);
+
+        const updatedStrings = strings.map((string, i) => {
+            const band = bands[i];
+            string.amplitude = band?.amplitude || audioFeatures.energy * 0.5;
+            string.phase = band?.phase || 0;
+
+            for (let d = 4; d <= 10; d++) {
+                updateCompactification(compactification, string.amplitude, d);
+            }
+
+            return string;
+        });
+
+        setStrings(updatedStrings);
+
+        const newRotation = updateRotationState(
+            rotation,
+            audioFeatures.midFrequency,
+            delta
+        );
+        setRotation(newRotation);
     });
 
-    if (!audioFeatures) return null;
-
     return (
-        <mesh ref={textRef} position={[0, 15, 0]}>
-            <sphereGeometry args={[0.5, 16, 16]} />
-            <meshBasicMaterial color="#00ff00" />
-        </mesh>
-    );
-}
+        <>
+            <ambientLight intensity={0.3} />
+            <pointLight position={[200, 200, 200]} intensity={2} color="#00ffff" />
+            <pointLight position={[-200, -200, -200]} intensity={2} color="#ff00ff" />
 
-// Frequency bars
-function FrequencyBars({ audioFeatures }: { audioFeatures: AudioFeatures | null }) {
-    const bassRef = useRef<THREE.Mesh>(null);
-    const midRef = useRef<THREE.Mesh>(null);
-    const trebleRef = useRef<THREE.Mesh>(null);
+            <ScreenFlash active={shouldFlash} duration={0.1} />
 
-    useFrame(() => {
-        if (!audioFeatures) return;
+            {strings.map((string) => (
+                <MTheoryString
+                    key={string.id}
+                    stringData={string}
+                    audioFeatures={audioFeatures}
+                    compactification={compactification}
+                    rotation={rotation}
+                    onUnfold={handleUnfold}
+                    onPositionsUpdate={updateStringPositions}
+                />
+            ))}
 
-        if (bassRef.current) {
-            bassRef.current.scale.y = 1 + audioFeatures.lowFrequency * 10;
-        }
-        if (midRef.current) {
-            midRef.current.scale.y = 1 + audioFeatures.midFrequency * 10;
-        }
-        if (trebleRef.current) {
-            trebleRef.current.scale.y = 1 + audioFeatures.highFrequency * 10;
-        }
-    });
+            {/* Render harmonic connections */}
+            {harmonicPairs.map((pair, i) => {
+                const pos1 = stringPositionsRef.current.get(pair.string1.id);
+                const pos2 = stringPositionsRef.current.get(pair.string2.id);
 
-    return (
-        <group position={[-15, 0, 0]}>
-            {/* Bass bar - Red */}
-            <mesh ref={bassRef} position={[-2, 0, 0]}>
-                <boxGeometry args={[1, 1, 1]} />
-                <meshBasicMaterial color="#ff0055" />
-            </mesh>
+                if (!pos1 || !pos2) return null;
 
-            {/* Mid bar - Cyan */}
-            <mesh ref={midRef} position={[0, 0, 0]}>
-                <boxGeometry args={[1, 1, 1]} />
-                <meshBasicMaterial color="#00ffaa" />
-            </mesh>
+                // Only show connections for active strings
+                if (pair.string1.amplitude < 0.3 || pair.string2.amplitude < 0.3) return null;
 
-            {/* Treble bar - Blue */}
-            <mesh ref={trebleRef} position={[2, 0, 0]}>
-                <boxGeometry args={[1, 1, 1]} />
-                <meshBasicMaterial color="#0088ff" />
-            </mesh>
-        </group>
+                // Use braided connection for strong harmonics
+                if (pair.strength > 0.7) {
+                    return (
+                        <BraidedConnection
+                            key={`harmonic-${i}`}
+                            pair={pair}
+                            positions1={pos1}
+                            positions2={pos2}
+                        />
+                    );
+                } else {
+                    return (
+                        <HarmonicConnection
+                            key={`harmonic-${i}`}
+                            pair={pair}
+                            positions1={pos1}
+                            positions2={pos2}
+                        />
+                    );
+                }
+            })}
+
+            {unfoldEvents.map((event) => (
+                <UnfoldBurst
+                    key={event.id}
+                    position={event.position}
+                    dimensionColor={getDimensionColor(event.dimension)}
+                    active={true}
+                    onComplete={() => handleUnfoldComplete(event.id)}
+                />
+            ))}
+
+            <gridHelper args={[500, 50, '#00ffaa', '#003333']} position={[0, -200, 0]} />
+        </>
     );
 }
 
 export default function StringTheoryScene({ audioFeatures }: StringTheorySceneProps) {
-    const stringCount = 50;
-
     return (
         <div className="w-full h-full relative">
-            <Canvas>
-                <color attach="background" args={['#000000']} />
+            <Canvas gl={{ antialias: true }} style={{ background: '#000005' }}>
+                <color attach="background" args={['#000005']} />
+                <fog attach="fog" args={['#000005', 300, 1000]} />
 
-                <PerspectiveCamera makeDefault position={[0, 0, 30]} fov={75} />
+                <PerspectiveCamera makeDefault position={[0, 0, 400]} fov={75} />
                 <OrbitControls
                     enableDamping
                     dampingFactor={0.05}
-                    minDistance={15}
-                    maxDistance={60}
+                    minDistance={200}
+                    maxDistance={800}
                     autoRotate
                     autoRotateSpeed={0.5}
                 />
 
-                {/* Bright ambient light */}
-                <ambientLight intensity={0.8} />
-
-                {/* 50 colorful strings */}
-                {Array.from({ length: stringCount }).map((_, i) => (
-                    <SingleString key={i} audioFeatures={audioFeatures} index={i} />
-                ))}
-
-                {/* Frequency bars for visual feedback */}
-                <FrequencyBars audioFeatures={audioFeatures} />
-
-                {/* Energy indicator */}
-                <AudioDebugDisplay audioFeatures={audioFeatures} />
-
-                {/* Grid for reference */}
-                <gridHelper args={[40, 20, '#00ffaa', '#003333']} position={[0, -10, 0]} />
+                <MTheoryScene audioFeatures={audioFeatures} />
             </Canvas>
 
-            {/* Audio feature display overlay */}
             {audioFeatures && (
-                <div className="absolute top-4 left-4 bg-black/80 p-4 rounded-lg text-white font-mono text-sm">
-                    <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                            <div className="w-16">Bass:</div>
-                            <div className="flex-1 h-4 bg-gray-800 rounded overflow-hidden">
-                                <div
-                                    className="h-full bg-red-500 transition-all duration-100"
-                                    style={{ width: `${audioFeatures.lowFrequency * 100}%` }}
-                                />
-                            </div>
-                            <div className="w-12 text-right">{(audioFeatures.lowFrequency * 100).toFixed(0)}%</div>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                            <div className="w-16">Mid:</div>
-                            <div className="flex-1 h-4 bg-gray-800 rounded overflow-hidden">
-                                <div
-                                    className="h-full bg-cyan-500 transition-all duration-100"
-                                    style={{ width: `${audioFeatures.midFrequency * 100}%` }}
-                                />
-                            </div>
-                            <div className="w-12 text-right">{(audioFeatures.midFrequency * 100).toFixed(0)}%</div>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                            <div className="w-16">Treble:</div>
-                            <div className="flex-1 h-4 bg-gray-800 rounded overflow-hidden">
-                                <div
-                                    className="h-full bg-blue-500 transition-all duration-100"
-                                    style={{ width: `${audioFeatures.highFrequency * 100}%` }}
-                                />
-                            </div>
-                            <div className="w-12 text-right">{(audioFeatures.highFrequency * 100).toFixed(0)}%</div>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                            <div className="w-16">Energy:</div>
-                            <div className="flex-1 h-4 bg-gray-800 rounded overflow-hidden">
-                                <div
-                                    className="h-full bg-yellow-500 transition-all duration-100"
-                                    style={{ width: `${audioFeatures.energy * 100}%` }}
-                                />
-                            </div>
-                            <div className="w-12 text-right">{(audioFeatures.energy * 100).toFixed(0)}%</div>
+                <div className="absolute top-4 left-4 bg-black/90 p-4 rounded-lg text-white font-mono text-sm border border-emerald-500/30">
+                    <div className="text-lg font-bold mb-2">M-Theory String Visualization</div>
+                    <div className="space-y-1 text-xs">
+                        <div>120 Strings (20Hz - 20kHz)</div>
+                        <div>11 Dimensions (3 spatial + 7 compactified + time)</div>
+                        <div className="mt-2">
+                            <div>Energy: {(audioFeatures.energy * 100).toFixed(0)}%</div>
+                            <div>Bass: {(audioFeatures.lowFrequency * 100).toFixed(0)}%</div>
+                            <div>Mid: {(audioFeatures.midFrequency * 100).toFixed(0)}%</div>
+                            <div>Treble: {(audioFeatures.highFrequency * 100).toFixed(0)}%</div>
                         </div>
                     </div>
                 </div>

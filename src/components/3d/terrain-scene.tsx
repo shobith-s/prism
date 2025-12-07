@@ -162,103 +162,69 @@ function MTheoryScene({ audioFeatures }: StringTheorySceneProps) {
         setUnfoldEvents(prev => prev.filter(event => event.id !== id));
     };
 
-    const updateStringPositions = (stringId: number, positions: THREE.Vector3[]) => {
-        stringPositionsRef.current.set(stringId, positions);
-    };
+    <ScreenFlash active={shouldFlash} duration={0.1} />
 
-    useFrame((state, delta) => {
-        if (!audioFeatures || strings.length === 0) return;
+    {
+        strings.map((string) => (
+            <MTheoryString
+                key={string.id}
+                stringData={string}
+                audioFeatures={audioFeatures}
+                compactification={compactification}
+                rotation={rotation}
+                onUnfold={handleUnfold}
+                onPositionsUpdate={updateStringPositions}
+            />
+        ))
+    }
 
-        const fftData = new Uint8Array(2048);
-        let bands = extractFrequencyBands(fftData, 44100, 120);
-        bands = smoothFrequencyBands(bands, previousBands, 0.2);
-        setPreviousBands(bands);
+    {/* Render harmonic connections */ }
+    {
+        harmonicPairs.map((pair, i) => {
+            const pos1 = stringPositionsRef.current.get(pair.string1.id);
+            const pos2 = stringPositionsRef.current.get(pair.string2.id);
 
-        const updatedStrings = strings.map((string, i) => {
-            const band = bands[i];
-            string.amplitude = band?.amplitude || audioFeatures.energy * 0.5;
-            string.phase = band?.phase || 0;
+            if (!pos1 || !pos2) return null;
 
-            for (let d = 4; d <= 10; d++) {
-                updateCompactification(compactification, string.amplitude, d);
+            // Only show connections for active strings
+            if (pair.string1.amplitude < 0.3 || pair.string2.amplitude < 0.3) return null;
+
+            // Use braided connection for strong harmonics
+            if (pair.strength > 0.7) {
+                return (
+                    <BraidedConnection
+                        key={`harmonic-${i}`}
+                        pair={pair}
+                        positions1={pos1}
+                        positions2={pos2}
+                    />
+                );
+            } else {
+                return (
+                    <HarmonicConnection
+                        key={`harmonic-${i}`}
+                        pair={pair}
+                        positions1={pos1}
+                        positions2={pos2}
+                    />
+                );
             }
+        })
+    }
 
-            return string;
-        });
+    {
+        unfoldEvents.map((event) => (
+            <UnfoldBurst
+                key={event.id}
+                position={event.position}
+                dimensionColor={getDimensionColor(event.dimension)}
+                active={true}
+                onComplete={() => handleUnfoldComplete(event.id)}
+            />
+        ))
+    }
 
-        setStrings(updatedStrings);
-
-        const newRotation = updateRotationState(
-            rotation,
-            audioFeatures.midFrequency,
-            delta
-        );
-        setRotation(newRotation);
-    });
-
-    return (
-        <>
-            <ambientLight intensity={0.3} />
-            <pointLight position={[200, 200, 200]} intensity={2} color="#00ffff" />
-            <pointLight position={[-200, -200, -200]} intensity={2} color="#ff00ff" />
-
-            <ScreenFlash active={shouldFlash} duration={0.1} />
-
-            {strings.map((string) => (
-                <MTheoryString
-                    key={string.id}
-                    stringData={string}
-                    audioFeatures={audioFeatures}
-                    compactification={compactification}
-                    rotation={rotation}
-                    onUnfold={handleUnfold}
-                    onPositionsUpdate={updateStringPositions}
-                />
-            ))}
-
-            {/* Render harmonic connections */}
-            {harmonicPairs.map((pair, i) => {
-                const pos1 = stringPositionsRef.current.get(pair.string1.id);
-                const pos2 = stringPositionsRef.current.get(pair.string2.id);
-
-                if (!pos1 || !pos2) return null;
-
-                // Only show connections for active strings
-                if (pair.string1.amplitude < 0.3 || pair.string2.amplitude < 0.3) return null;
-
-                // Use braided connection for strong harmonics
-                if (pair.strength > 0.7) {
-                    return (
-                        <BraidedConnection
-                            key={`harmonic-${i}`}
-                            pair={pair}
-                            positions1={pos1}
-                            positions2={pos2}
-                        />
-                    );
-                } else {
-                    return (
-                        <HarmonicConnection
-                            key={`harmonic-${i}`}
-                            pair={pair}
-                            positions1={pos1}
-                            positions2={pos2}
-                        />
-                    );
-                }
-            })}
-
-            {unfoldEvents.map((event) => (
-                <UnfoldBurst
-                    key={event.id}
-                    position={event.position}
-                    dimensionColor={getDimensionColor(event.dimension)}
-                    active={true}
-                    onComplete={() => handleUnfoldComplete(event.id)}
-                />
-            ))}
-
-            <gridHelper args={[500, 50, '#00ffaa', '#003333']} position={[0, -200, 0]} />
+    <gridHelper args={[500, 50, '#00ffaa', '#003333']} position={[0, -200, 0]} />
         </>
     );
 }
